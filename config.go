@@ -30,10 +30,14 @@ func (c *Config) IsComplete() bool {
 
 func (c *Config) InjectSupervisorDefaults() {
 	token := os.Getenv("SUPERVISOR_TOKEN")
-	if token != "" && c.HAUrl == "" {
-		c.HAUrl = "http://supervisor/core"
-		c.HAToken = token
+	if token == "" {
+		return
 	}
+	if c.HAUrl == "" {
+		c.HAUrl = "http://supervisor/core"
+	}
+	// Always use the current token — it changes on addon restart/update.
+	c.HAToken = token
 }
 
 func (c *Config) GetSnapshot() web.ConfigSnapshot {
@@ -64,7 +68,12 @@ func LoadConfig(path string) (*Config, error) {
 }
 
 func (c *Config) Save(path string) error {
-	data, err := json.MarshalIndent(c, "", "  ")
+	toSave := *c
+	if IsSupervised() {
+		toSave.HAUrl = ""
+		toSave.HAToken = ""
+	}
+	data, err := json.MarshalIndent(toSave, "", "  ")
 	if err != nil {
 		return err
 	}
