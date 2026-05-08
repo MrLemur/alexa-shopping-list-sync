@@ -21,7 +21,8 @@ jobs:
       - name: Update addon config version
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: sed -i "s/^version: .*/version: ${VERSION}/" alexa-shopping-list-sync/config.yaml
+        run: |
+          sed -i "s/^version: .*/version: ${VERSION}/" alexa-shopping-list-sync/config.yaml
 
       - name: Commit addon version
         env:
