@@ -19,14 +19,18 @@ jobs:
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Update addon config version
-        run: sed -i "s/^version: .*/version: ${{ steps.version.outputs.version }}/" alexa-shopping-list-sync/config.yaml
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sed -i "s/^version: .*/version: ${VERSION}/" alexa-shopping-list-sync/config.yaml
 
       - name: Commit addon version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add alexa-shopping-list-sync/config.yaml
-          git commit -m "chore: update ha addon version to v${{ steps.version.outputs.version }}"
+          git commit -m "chore: update ha addon version to v${VERSION}"
           git push origin HEAD:main
 
       - name: Set up Docker Buildx
