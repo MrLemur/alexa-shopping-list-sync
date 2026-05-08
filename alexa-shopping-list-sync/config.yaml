@@ -1,0 +1,22 @@
+name: Alexa Shopping List Sync
+description: Bidirectional sync between Alexa Shopping List and Home Assistant todo lists.
+version: "latest"
+slug: alexa_shopping_list_sync
+url: https://github.com/MrLemur/alexa-shopping-list-sync
+image: ghcr.io/mrlemur/alexa-shopping-list-sync
+panel_icon: mdi:format-list-checks
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: application
+boot: auto
+init: false
+hassio_api: true
+homeassistant_api: true
+ingress: true
+ingress_port: 8080
+options:
+  log_level: info
+schema:
+  log_level: list(debug|info|warn|error)

@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Alexa Shopping List Sync</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    h1 { margin-bottom: 1rem; }
+    h2 { margin-top: 2rem; }
+
+    /* Status bar */
+    .status { padding: .75rem; border-radius: 4px; margin-bottom: 1.5rem; }
+    .valid   { background: #d4edda; color: #155724; }
+    .expired { background: #f8d7da; color: #721c24; }
+    .not_set { background: #fff3cd; color: #856404; }
+
+    /* Steps */
+    .step {
+      border: 1px solid #ddd; border-radius: 6px; margin-bottom: 1rem;
+      background: #fff; overflow: hidden;
+    }
+    .step-head {
+      display: flex; align-items: center; gap: .6rem;
+      padding: .75rem 1rem;
+      cursor: pointer; user-select: none;
+      background: #fafafa;
+    }
+    .step.done .step-head { background: #f1f8f3; }
+    .step-num {
+      width: 1.5rem; height: 1.5rem; border-radius: 50%;
+      background: #ccc; color: #fff; font-size: .85rem;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .step.done .step-num { background: #28a745; }
+    .step.active .step-num { background: #007bff; }
+    .step-title { font-weight: bold; flex: 1; }
+    .step-summary { color: #555; font-size: .85rem; font-family: monospace; }
+    .step-toggle { color: #007bff; font-size: .85rem; padding-left: .5rem; }
+    .step-body { padding: .75rem 1rem 1rem; border-top: 1px solid #eee; }
+    .step.collapsed .step-body { display: none; }
+    .step.collapsed .step-toggle::before { content: 'change'; }
+    .step:not(.collapsed) .step-toggle::before { content: 'hide'; }
+
+    label { display: block; margin: .75rem 0 .25rem; font-weight: bold; }
+    input[type=text], input[type=password], input[type=number], input:not([type]),
+    textarea, select {
+      width: 100%; box-sizing: border-box; padding: .4rem;
+      font-family: inherit; font-size: inherit;
+    }
+    button { margin-top: .5rem; padding: .4rem .9rem; cursor: pointer; }
+    .btn-primary { background: #007bff; color: #fff; border: 1px solid #007bff; border-radius: 3px; }
+    .btn-primary:hover { background: #0069d9; }
+    .btn-danger { color: #c00; }
+    .inline { display: flex; gap: .5rem; align-items: flex-start; }
+    .inline input { flex: 1; margin-top: 0; }
+    .msg { margin-top: .5rem; font-size: .9rem; min-height: 1.2em; }
+    .hint { font-size: .85rem; color: #555; margin: 0 0 .5rem; }
+
+    /* Tabs (cookie methods) */
+    .tabs { display: flex; gap: .25rem; border-bottom: 1px solid #ddd; margin-bottom: .75rem; }
+    .tab {
+      padding: .4rem .8rem; cursor: pointer; border: 1px solid transparent;
+      border-bottom: none; border-radius: 4px 4px 0 0; background: none;
+      font-size: .9rem; margin: 0;
+    }
+    .tab.active { background: #fff; border-color: #ddd; font-weight: bold; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Advanced & headers editor */
+    details { margin-top: 1.25rem; border: 1px solid #ddd; border-radius: 4px; }
+    summary { cursor: pointer; font-weight: bold; user-select: none; padding: .6rem .75rem; }
+    details[open] summary { border-bottom: 1px solid #ddd; }
+    .details-body { padding: .75rem; }
+    #header-rows { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    #header-rows th { text-align: left; font-size: .8rem; color: #555; padding: .25rem .3rem; }
+    #header-rows td { padding: .2rem .3rem; vertical-align: middle; }
+    #header-rows td:first-child { width: 38%; }
+    #header-rows td:nth-child(2) { width: 54%; }
+    #header-rows td:last-child { width: 8%; text-align: right; }
+    .header-name, .header-value {
+      width: 100%; box-sizing: border-box; padding: .3rem;
+      font-family: monospace; font-size: .8rem; border: 1px solid #ccc; border-radius: 3px;
+    }
+    .header-value { font-size: .75rem; }
+    .del-btn {
+      background: none; border: none; color: #c00; cursor: pointer;
+      font-size: 1rem; padding: .2rem .4rem; margin-top: 0; line-height: 1;
+    }
+    .del-btn:hover { color: #900; }
+    #headers-actions { display: flex; gap: .5rem; margin-top: .5rem; align-items: center; }
+
+    /* Working area (only visible when ready) */
+    #working-area { display: none; }
+    #working-area.ready { display: block; }
+    .blocked-msg { color: #888; font-style: italic; padding: 1rem 0; }
+
+    /* Logs */
+    #log-panel { margin-top: 1rem; display: none; }
+    #log-panel.visible { display: block; }
+    #log-output {
+      background: #1a1a1a; color: #ccc; font-family: monospace; font-size: .8rem;
+      height: 260px; overflow-y: auto; padding: .5rem; border-radius: 4px;
+      white-space: pre-wrap; word-break: break-all;
+    }
+    .log-DEBUG { color: #888; }
+    .log-INFO  { color: #4c4; }
+    .log-WARN  { color: #ca0; }
+    .log-ERROR { color: #f44; }
+  </style>
+</head>
+<body>
+  <h1>Alexa Shopping List Sync</h1>
+
+  <div id="status" class="status not_set">Loading…</div>
+
+  <h2>Setup</h2>
+
+  <!-- Step 1: Amazon region ───────────────────────────────────────── -->
+  <div id="step-region" class="step active">
+    <div class="step-head" onclick="toggleStep('step-region')">
+      <div class="step-num">1</div>
+      <div class="step-title">Amazon region <span id="step-region-summary" class="step-summary"></span></div>
+      <div class="step-toggle"></div>
+    </div>
+    <div class="step-body">
+      <p class="hint">Which Amazon region is your Alexa account on? This is the URL you log in to.</p>
+      <label>Amazon URL</label>
+      <select id="amazon_url_select" onchange="onRegionSelect()">
+        <option value="https://www.amazon.co.uk">United Kingdom — amazon.co.uk</option>
+        <option value="https://www.amazon.com">United States — amazon.com</option>
+        <option value="https://www.amazon.ca">Canada — amazon.ca</option>
+        <option value="https://www.amazon.com.au">Australia — amazon.com.au</option>
+        <option value="https://www.amazon.de">Germany — amazon.de</option>
+        <option value="https://www.amazon.fr">France — amazon.fr</option>
+        <option value="https://www.amazon.it">Italy — amazon.it</option>
+        <option value="https://www.amazon.es">Spain — amazon.es</option>
+        <option value="https://www.amazon.nl">Netherlands — amazon.nl</option>
+        <option value="https://www.amazon.in">India — amazon.in</option>
+        <option value="https://www.amazon.co.jp">Japan — amazon.co.jp</option>
+        <option value="custom">Other (enter manually)</option>
+      </select>
+      <input id="amazon_url" placeholder="https://www.amazon.co.uk" style="margin-top:.5rem;display:none">
+      <button class="btn-primary" onclick="saveRegion()">Save region</button>
+      <div id="region_msg" class="msg"></div>
+    </div>
+  </div>
+
+  <!-- Step 2: Cookies ─────────────────────────────────────────────── -->
+  <div id="step-cookies" class="step">
+    <div class="step-head" onclick="toggleStep('step-cookies')">
+      <div class="step-num">2</div>
+      <div class="step-title">Amazon cookies <span id="step-cookies-summary" class="step-summary"></span></div>
+      <div class="step-toggle"></div>
+    </div>
+    <div class="step-body">
+      <p class="hint">Pick whichever method you can run. CDP is automatic; cURL works from any browser. Both capture cookies <em>and</em> matching headers so requests look like the same browser.</p>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="cdp" onclick="selectTab(this)">A: CDP (auto)</button>
+        <button class="tab" data-tab="curl" onclick="selectTab(this)">B: Paste cURL</button>
+      </div>
+
+      <div class="tab-panel active" data-panel="cdp">
+        <p class="hint">Run a Chromium browser with <code>--remote-debugging-port=9222</code>, log in to Amazon, then click Extract.</p>
+        <label>CDP URL</label>
+        <div class="inline">
+          <input id="cdp_url" placeholder="http://localhost:9222">
+          <button class="btn-primary" onclick="extractCookies()">Extract</button>
+        </div>
+        <div id="cdp_msg" class="msg"></div>
+      </div>
+
+      <div class="tab-panel" data-panel="curl">
+        <p class="hint">Open <a id="curl_link" href="#" target="_blank" rel="noopener">your Amazon shopping list</a> in any browser, open <strong>DevTools → Network</strong>, refresh, right-click any request to <span id="curl_host">amazon.co.uk</span> → <strong>Copy → Copy as cURL</strong>, paste below.</p>
+        <textarea id="import_curl" rows="6" placeholder="curl '...' -H 'user-agent: ...' -b 'session-id=...'"></textarea>
+        <button class="btn-primary" onclick="importCurl()">Import from cURL</button>
+        <div id="import_msg" class="msg"></div>
+      </div>
+
+      <div style="margin-top:1rem">
+        <button class="btn-danger" onclick="clearCookies()">Clear stored cookies</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: HA connection ─────────────────────────────────────────── -->
+  <div id="step-ha" class="step">
+    <div class="step-head" onclick="toggleStep('step-ha')">
+      <div class="step-num">3</div>
+      <div class="step-title">Home Assistant connection <span id="step-ha-summary" class="step-summary"></span></div>
+      <div class="step-toggle"></div>
+    </div>
+    <div class="step-body">
+      <label>HA URL</label>
+      <input id="ha_url" placeholder="http://homeassistant.local:8123">
+
+      <label>HA Long-Lived Token</label>
+      <input id="ha_token" type="password" placeholder="Leave blank to keep existing">
+
+      <button class="btn-primary" onclick="saveHA()">Save connection</button>
+      <div id="ha_msg" class="msg"></div>
+    </div>
+  </div>
+
+  <!-- Step 4: Todo list ─────────────────────────────────────────────── -->
+  <div id="step-list" class="step">
+    <div class="step-head" onclick="toggleStep('step-list')">
+      <div class="step-num">4</div>
+      <div class="step-title">Pick HA todo list <span id="step-list-summary" class="step-summary"></span></div>
+      <div class="step-toggle"></div>
+    </div>
+    <div class="step-body">
+      <div class="inline">
+        <select id="ha_list">
+          <option value="">— loading… —</option>
+        </select>
+        <button onclick="browseLists()" title="Refresh list">↻</button>
+        <button class="btn-primary" onclick="saveList()">Save</button>
+      </div>
+      <div id="ha_list_msg" class="msg"></div>
+    </div>
+  </div>
+
+  <!-- Advanced ─────────────────────────────────────────────────────── -->
+  <details id="advanced">
+    <summary>Advanced settings</summary>
+    <div class="details-body">
+      <label>Refresh interval (minutes)</label>
+      <input id="refresh_minutes" type="number" value="30" min="1">
+
+      <label>Log level</label>
+      <select id="log_level">
+        <option value="debug">debug</option>
+        <option value="info" selected>info</option>
+        <option value="warn">warn</option>
+        <option value="error">error</option>
+      </select>
+
+      <button class="btn-primary" onclick="saveAdvanced()">Save advanced</button>
+      <div id="advanced_msg" class="msg"></div>
+
+      <details id="headers-section" style="margin-top:1rem">
+        <summary>Amazon request headers</summary>
+        <div class="details-body">
+          <p class="hint">Sent with every Amazon request. Auto-populated by CDP/cURL import.</p>
+          <table id="header-rows">
+            <thead>
+              <tr><th>Header name</th><th>Value</th><th></th></tr>
+            </thead>
+            <tbody id="header-tbody"></tbody>
+          </table>
+          <div id="headers-actions">
+            <button onclick="addHeaderRow('', '')">+ Add header</button>
+            <button class="btn-primary" onclick="saveHeaders()">Save headers</button>
+            <span id="headers_msg" class="msg" style="margin-top:0"></span>
+          </div>
+        </div>
+      </details>
+    </div>
+  </details>
+
+  <!-- Working area (only when all steps green) ─────────────────────── -->
+  <div id="working-area">
+    <h2>Sync</h2>
+    <button id="sync-btn" class="btn-primary" onclick="syncNow()">Sync now</button>
+    <div id="sync_msg" class="msg"></div>
+
+    <h2>Shopping list</h2>
+    <div class="inline" style="margin-bottom:.5rem">
+      <input id="alexa-add-input" placeholder="Item name" onkeydown="if(event.key==='Enter')alexaAddItem()">
+      <button onclick="alexaAddItem()">Add item</button>
+    </div>
+    <div id="alexa-add-msg" class="msg"></div>
+    <ul id="alexa-list" style="padding-left:1.2rem;margin:.5rem 0"></ul>
+  </div>
+  <div id="not-ready-msg" class="blocked-msg">Complete the steps above to start syncing.</div>
+
+  <h2>Logs</h2>
+  <button id="log-toggle" onclick="toggleLogs()">Show logs</button>
+  <div id="log-panel"><div id="log-output"></div></div>
+
+  <script>
+    // ── State ────────────────────────────────────────────────────────────────
+    let lastStatus = null;
+    let lastConfig = null;
+    let userToggled = {}; // step id → true if user manually toggled it
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+    function relativeTime(iso) {
+      if (!iso) return '';
+      const s = Math.floor((Date.now() - new Date(iso)) / 1000);
+      if (s < 60)   return s + 's ago';
+      if (s < 3600) return Math.floor(s / 60) + 'm ago';
+      if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+      return Math.floor(s / 86400) + 'd ago';
+    }
+
+    // ── Step state ───────────────────────────────────────────────────────────
+    function stepDone(id, cfg, status) {
+      switch (id) {
+        case 'step-region':  return cfg && !!cfg.amazon_url;
+        case 'step-cookies': return cfg && !!cfg.has_cookies;
+        case 'step-ha':      return cfg && (cfg.supervisor || (cfg.ha_url && cfg.has_token));
+        case 'step-list':    return cfg && !!cfg.ha_list;
+      }
+      return false;
+    }
+
+    function safeHost(url) {
+      try { return new URL(url).host; } catch (_) { return url; }
+    }
+
+    let prevDone = {}; // tracks transitions undone → done
+
+    function refreshSteps() {
+      const cfg = lastConfig || {};
+      const status = lastStatus || {};
+
+      // Render summaries
+      let cookieSummary;
+      if (!cfg.has_cookies) cookieSummary = 'not set';
+      else if (status.cookie_status === 'valid')   cookieSummary = '✓ valid';
+      else if (status.cookie_status === 'expired') cookieSummary = '⚠ expired';
+      else                                          cookieSummary = 'imported (not yet verified)';
+      $('step-cookies-summary').textContent = '· ' + cookieSummary;
+
+      if (cfg.supervisor) {
+        $('step-ha-summary').textContent = '· via Supervisor';
+      } else if (cfg.ha_url && cfg.has_token) {
+        $('step-ha-summary').textContent = '· ' + cfg.ha_url;
+      } else if (cfg.ha_url) {
+        $('step-ha-summary').textContent = '· ' + cfg.ha_url + ' (token missing)';
+      } else {
+        $('step-ha-summary').textContent = '· not set';
+      }
+
+      $('step-list-summary').textContent = cfg.ha_list ? '· ' + cfg.ha_list : '· not set';
+      $('step-region-summary').textContent = cfg.amazon_url ? '· ' + safeHost(cfg.amazon_url) : '· not set';
+
+      // Update cURL hint link/host to match selected region
+      if (cfg.amazon_url) {
+        $('curl_link').href = cfg.amazon_url + '/alexaquantum/sp/alexaShoppingList';
+        $('curl_host').textContent = safeHost(cfg.amazon_url);
+      }
+
+      // Hide HA step entirely under Supervisor (must happen before numbering)
+      $('step-ha').style.display = cfg.supervisor ? 'none' : '';
+
+      // Apply done/active classes, renumber visible steps, auto-collapse
+      const steps = ['step-region', 'step-cookies', 'step-ha', 'step-list'];
+      let firstUndone = null;
+      let visibleNum = 0;
+      for (const id of steps) {
+        const el = $(id);
+        if (el.style.display === 'none') continue;
+        visibleNum++;
+        el.querySelector('.step-num').textContent = visibleNum;
+        const done = stepDone(id, cfg, status);
+        el.classList.toggle('done', done);
+        if (!done && firstUndone === null) firstUndone = id;
+
+        // Reset user-toggle override on undone→done transitions so saving auto-collapses.
+        if (done && !prevDone[id]) userToggled[id] = false;
+        prevDone[id] = done;
+      }
+      for (const id of steps) {
+        const el = $(id);
+        if (el.style.display === 'none') continue;
+        const done = el.classList.contains('done');
+        el.classList.toggle('active', id === firstUndone);
+        if (!userToggled[id]) {
+          el.classList.toggle('collapsed', done && id !== firstUndone);
+        }
+      }
+
+      // Working area visible only when all (visible) steps satisfied
+      const ready = stepDone('step-region',  cfg, status)
+                 && stepDone('step-cookies', cfg, status)
+                 && (cfg.supervisor || stepDone('step-ha', cfg, status))
+                 && stepDone('step-list',    cfg, status);
+      $('working-area').classList.toggle('ready', ready);
+      $('not-ready-msg').style.display = ready ? 'none' : '';
+    }
+
+    function toggleStep(id) {
+      userToggled[id] = true;
+      $(id).classList.toggle('collapsed');
+    }
+
+    function selectTab(btn) {
+      const wrap = btn.closest('.step-body');
+      wrap.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === btn));
+      const name = btn.dataset.tab;
+      wrap.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === name));
+    }
+
+    // ── Status / config ──────────────────────────────────────────────────────
+    function renderStatus(d) {
+      if (!d) return;
+      const el = $('status');
+      const running = d.running ? 'Syncer: running' : 'Syncer: stopped';
+      el.className = 'status ' + (d.cookie_status || 'not_set');
+      el.textContent = running + ' · Cookies: ' + d.cookie_status +
+        (d.last_poll_time ? ' · Last poll: ' + relativeTime(d.last_poll_time) : '') +
+        (d.last_sync_time ? ' · Last sync: ' + relativeTime(d.last_sync_time) : '') +
+        (d.last_error ? ' · Error: ' + d.last_error : '');
+    }
+
+    async function loadStatus() {
+      const r = await fetch('api/status');
+      lastStatus = await r.json();
+      renderStatus(lastStatus);
+      refreshSteps();
+    }
+
+    async function loadConfig() {
+      const r = await fetch('api/config');
+      const d = await r.json();
+      lastConfig = d;
+      if (d.amazon_url) {
+        $('amazon_url').value = d.amazon_url;
+        const sel = $('amazon_url_select');
+        const known = Array.from(sel.options).some(o => o.value === d.amazon_url);
+        sel.value = known ? d.amazon_url : 'custom';
+        if (sel.value === 'custom') $('amazon_url').style.display = '';
+      }
+      if (d.ha_url)          $('ha_url').value = d.ha_url;
+      if (d.refresh_minutes) $('refresh_minutes').value = d.refresh_minutes;
+      if (d.log_level)       $('log_level').value = d.log_level;
+      if (d.amazon_headers)  renderHeaderRows(d.amazon_headers);
+      refreshSteps();
+      // If HA is reachable, auto-populate the todo list dropdown so the user
+      // doesn't have to click Refresh.
+      if (d.supervisor || d.ha_url) {
+        browseLists().catch(() => {});
+      } else {
+        $('ha_list').innerHTML = '<option value="">— configure HA connection first —</option>';
+      }
+    }
+
+    // ── Per-step saves ───────────────────────────────────────────────────────
+    async function postConfig(body, msgId) {
+      const msg = $(msgId);
+      msg.textContent = 'Saving…';
+      const r = await fetch('api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+      });
+      const d = await r.json();
+      if (d.error) { msg.textContent = '✗ ' + d.error; return false; }
+      msg.textContent = '✓ Saved';
+      setTimeout(() => msg.textContent = '', 3000);
+      await loadConfig();
+      await loadStatus();
+      return true;
+    }
+
+    function onRegionSelect() {
+      const sel = $('amazon_url_select');
+      const inp = $('amazon_url');
+      if (sel.value === 'custom') {
+        inp.style.display = '';
+        inp.focus();
+      } else {
+        inp.style.display = 'none';
+        inp.value = sel.value;
+      }
+    }
+
+    async function saveRegion() {
+      const sel = $('amazon_url_select');
+      const inp = $('amazon_url');
+      const url = (sel.value === 'custom' ? inp.value : sel.value).trim();
+      if (!url) { $('region_msg').textContent = '✗ Pick or enter an Amazon URL'; return; }
+      await postConfig({ amazon_url: url }, 'region_msg');
+    }
+
+    async function saveHA() {
+      const url = $('ha_url').value.trim();
+      const token = $('ha_token').value;
+      if (!url) { $('ha_msg').textContent = '✗ HA URL is required'; return; }
+      await postConfig({ ha_url: url, ha_token: token }, 'ha_msg');
+    }
+
+    async function saveList() {
+      const list = $('ha_list').value.trim();
+      if (!list) { $('ha_list_msg').textContent = '✗ Pick a todo list first'; return; }
+      await postConfig({ ha_list: list }, 'ha_list_msg');
+    }
+
+    async function saveAdvanced() {
+      await postConfig({
+        refresh_minutes: parseInt($('refresh_minutes').value),
+        log_level: $('log_level').value,
+      }, 'advanced_msg');
+    }
+
+    // ── HA todo list browser ─────────────────────────────────────────────────
+    async function browseLists() {
+      const msg = $('ha_list_msg');
+      const sel = $('ha_list');
+      msg.textContent = 'Loading…';
+      const current = (lastConfig && lastConfig.ha_list) || sel.value;
+      const r = await fetch('api/ha/todo-lists');
+      const d = await r.json();
+      if (d.error) { msg.textContent = '✗ ' + d.error; sel.innerHTML = '<option value="">— error —</option>'; return; }
+      sel.innerHTML = '';
+      if (!d.entities.length) {
+        sel.innerHTML = '<option value="">— no todo entities found in HA —</option>';
+        msg.textContent = '✗ No todo.* entities — add a Local To-do or Shopping List integration in HA';
+        return;
+      }
+      const hasMatch = d.entities.includes(current);
+      if (!hasMatch) {
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '— pick one —';
+        sel.appendChild(placeholder);
+      }
+      d.entities.forEach(id => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        if (id === current) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      msg.textContent = d.entities.length + ' list(s) found';
+      setTimeout(() => msg.textContent = '', 3000);
+    }
+
+    // ── Cookies ──────────────────────────────────────────────────────────────
+    async function extractCookies() {
+      const msg = $('cdp_msg');
+      msg.textContent = 'Connecting…';
+      const r = await fetch('api/extract-cookies', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({cdp_url: $('cdp_url').value})
+      });
+      const d = await r.json();
+      if (d.error) { msg.textContent = '✗ ' + d.error; return; }
+      msg.textContent = '✓ ' + d.cookie_count + ' cookies'
+        + (d.header_count ? ', ' + d.header_count + ' headers' : '');
+      await loadConfig();
+      await loadStatus();
+    }
+
+    async function importCurl() {
+      const msg = $('import_msg');
+      const curl = $('import_curl').value.trim();
+      if (!curl) { msg.textContent = '✗ Paste a cURL command first'; return; }
+      msg.textContent = 'Parsing…';
+      const r = await fetch('api/import-curl', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({curl})
+      });
+      const d = await r.json();
+      if (d.error) { msg.textContent = '✗ ' + d.error; return; }
+      msg.textContent = '✓ ' + d.cookie_count + ' cookies, ' + d.header_count + ' headers';
+      await loadConfig();
+      await loadStatus();
+    }
+
+    async function clearCookies() {
+      if (!confirm('Clear stored cookies? The syncer will stop until new cookies are imported.')) return;
+      const r = await fetch('api/clear-cookies', {method: 'POST'});
+      const d = await r.json();
+      if (d.error) { alert('Error: ' + d.error); return; }
+      await loadConfig();
+      await loadStatus();
+    }
+
+    // ── Header editor ────────────────────────────────────────────────────────
+    function renderHeaderRows(headers) {
+      $('header-tbody').innerHTML = '';
+      Object.entries(headers).forEach(([k, v]) => addHeaderRow(k, v));
+    }
+    function addHeaderRow(name, value) {
+      const tbody = $('header-tbody');
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input class="header-name" type="text" value="${esc(name)}" placeholder="Header-Name"></td>
+        <td><input class="header-value" type="text" value="${esc(value)}" placeholder="value"></td>
+        <td><button class="del-btn" title="Remove" onclick="this.closest('tr').remove()">✕</button></td>`;
+      tbody.appendChild(tr);
+      if (!name) tr.querySelector('.header-name').focus();
+    }
+    function collectHeaders() {
+      const headers = {};
+      document.querySelectorAll('#header-tbody tr').forEach(tr => {
+        const name  = tr.querySelector('.header-name').value.trim();
+        const value = tr.querySelector('.header-value').value;
+        if (name) headers[name] = value;
+      });
+      return headers;
+    }
+    async function saveHeaders() {
+      await postConfig({ amazon_headers: collectHeaders() }, 'headers_msg');
+    }
+
+    // ── Alexa list ───────────────────────────────────────────────────────────
+    async function loadAlexaList() {
+      const r = await fetch('api/items');
+      const d = await r.json();
+      const ul = $('alexa-list');
+      ul.innerHTML = '';
+      if (d.error || !d.items.length) {
+        ul.innerHTML = '<li style="color:#888;list-style:none">' + (d.error || 'No items — run a sync first') + '</li>';
+        return;
+      }
+      d.items.sort().forEach(name => {
+        const li = document.createElement('li');
+        li.textContent = name + ' ';
+        const btn = document.createElement('button');
+        btn.textContent = '✕';
+        btn.className = 'del-btn';
+        btn.title = 'Remove item';
+        btn.onclick = () => alexaDeleteItem(name);
+        li.appendChild(btn);
+        ul.appendChild(li);
+      });
+    }
+
+    async function alexaAddItem() {
+      const input = $('alexa-add-input');
+      const msg = $('alexa-add-msg');
+      const value = input.value.trim();
+      if (!value) return;
+      const r = await fetch('api/items', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value})
+      });
+      const d = await r.json();
+      if (d.error) { msg.textContent = '✗ ' + d.error; return; }
+      input.value = '';
+      msg.textContent = '✓ Added';
+      setTimeout(() => msg.textContent = '', 3000);
+      loadAlexaList();
+    }
+
+    async function alexaDeleteItem(value) {
+      const r = await fetch('api/items', {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value})
+      });
+      const d = await r.json();
+      if (d.error) { alert('Error: ' + d.error); return; }
+      loadAlexaList();
+    }
+
+    async function syncNow() {
+      const btn = $('sync-btn');
+      const msg = $('sync_msg');
+      btn.disabled = true;
+      msg.textContent = 'Syncing…';
+      try {
+        const r = await fetch('api/sync', {method: 'POST'});
+        const d = await r.json();
+        msg.textContent = d.error ? '✗ ' + d.error : '✓ Synced';
+        if (!d.error) { loadStatus(); loadAlexaList(); }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // ── Log streaming ────────────────────────────────────────────────────────
+    let logSource = null;
+    function appendLog(entry) {
+      const out = $('log-output');
+      const line = document.createElement('span');
+      line.className = 'log-' + (entry.level || 'INFO');
+      const t = entry.time ? entry.time.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
+      line.textContent = [t, entry.level, entry.msg].filter(Boolean).join(' ');
+      const skip = new Set(['time', 'level', 'msg']);
+      const extras = Object.entries(entry).filter(([k]) => !skip.has(k)).map(([k, v]) => k + '=' + v).join(' ');
+      if (extras) line.textContent += ' ' + extras;
+      line.textContent += '\n';
+      out.appendChild(line);
+      out.scrollTop = out.scrollHeight;
+    }
+    function startLogStream() {
+      if (logSource) return;
+      logSource = new EventSource('api/logs/stream');
+      logSource.onmessage = e => { try { appendLog(JSON.parse(e.data)); } catch (_) {} };
+      logSource.onerror = () => { appendLog({level: 'WARN', msg: 'log stream disconnected — retrying…'}); };
+    }
+    function stopLogStream() { if (logSource) { logSource.close(); logSource = null; } }
+    function toggleLogs() {
+      const panel = $('log-panel');
+      const btn   = $('log-toggle');
+      const visible = panel.classList.toggle('visible');
+      btn.textContent = visible ? 'Hide logs' : 'Show logs';
+      if (visible) startLogStream(); else stopLogStream();
+    }
+
+    // ── Init ─────────────────────────────────────────────────────────────────
+    (async function init() {
+      await loadConfig();   // populates lastConfig + auto-browses todo lists
+      await loadStatus();   // first paint of step states using full config
+      loadAlexaList();
+    })();
+    setInterval(loadStatus, 30000);
+    setInterval(() => renderStatus(lastStatus), 10000);
+  </script>
+</body>
+</html>
