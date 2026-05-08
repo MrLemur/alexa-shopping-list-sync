@@ -109,7 +109,7 @@ Use this if the addon can't reach the browser via CDP (HA on a Pi, NAS, or VM se
 
 1. Log in to Amazon in any browser, on any machine.
 2. Open the Alexa shopping list page from the **B: Paste cURL** tab. Open **DevTools → Network** and refresh the page.
-3. Right-click any request to `amazon.co.uk` → **Copy → Copy as cURL** (Chromium browsers) or **Copy → Copy as cURL (POSIX)** (Firefox).
+3. Right-click any request to the Amazon domain → **Copy → Copy as cURL** (Chromium browsers) or **Copy → Copy as cURL (POSIX)** (Firefox).
 4. In the addon UI, open **Amazon cookies → B: Paste cURL**, paste the command, and click **Import from cURL**.
 
 The addon parses the cookies and the request headers (User-Agent, Accept-Language, Sec-Ch-Ua, etc.) and applies them as Amazon header overrides. This matters: if the cookies came from Chrome on macOS but the request goes out claiming to be Firefox on Linux, Amazon may flag the session and you'll get 401s.

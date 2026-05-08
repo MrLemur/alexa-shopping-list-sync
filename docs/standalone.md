@@ -162,7 +162,7 @@ Use this when the service can't reach the browser via CDP (Pi, NAS, VM separate 
 
 1. Log in to Amazon in any browser, on any machine.
 2. Open the Alexa shopping list page from the **B: Paste cURL** tab. Open **DevTools → Network** and refresh.
-3. Right-click any request to `amazon.co.uk` → **Copy → Copy as cURL** (Chromium) or **Copy → Copy as cURL (POSIX)** (Firefox).
+3. Right-click any request to the Amazon domain → **Copy → Copy as cURL** (Chromium) or **Copy → Copy as cURL (POSIX)** (Firefox).
 4. In the web UI, open **Amazon cookies → B: Paste cURL**, paste the command, and click **Import from cURL**.
 
 The service parses cookies and request headers (User-Agent, Accept-Language, Sec-Ch-Ua, etc.) and applies the headers as Amazon overrides. This matters: if the cookies came from Chrome on macOS but the request goes out claiming to be Firefox on Linux, Amazon may flag the session and you'll get 401s.
